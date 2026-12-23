@@ -1,0 +1,107 @@
+{% extends "base.html" %}{% block content %}
+<section class="hero">
+  <div class="eyebrow">SECURE MEDIA SUBMISSION</div>
+  <h1>Share a photo<br><span>with permission.</span></h1>
+  <p class="lead">This page lets you choose whether to share a camera photo and, separately, your approximate device location with the site administrator.</p>
+  <div class="notice"><strong>What will be shared?</strong><br>A photo only after you start the camera, take a picture, and press Submit. Location is optional and requested only if you select it.</div>
+</section>
+<section class="panel">
+  <h2>1. Camera preview</h2>
+  <p class="muted">Your browser will show its normal camera permission prompt. Nothing is recorded until you press “Take photo”.</p>
+  <div class="video-wrap"><video id="video" autoplay playsinline muted></video><canvas id="canvas" hidden></canvas><img id="preview" alt="Photo preview" hidden></div>
+  <div class="actions">
+    <button id="startCamera" class="button secondary">Enable camera</button>
+    <button id="takePhoto" class="button" disabled>Take photo</button>
+  </div>
+  <p id="cameraStatus" class="status" aria-live="polite">Camera is off.</p>
+  <hr>
+  <h2>2. Optional location</h2>
+  <label class="check"><input type="checkbox" id="shareLocation"> I agree to share my device location with this submission.</label>
+  <button id="getLocation" class="button secondary" disabled>Request my location</button>
+  <p id="locationStatus" class="status" aria-live="polite">Location has not been requested.</p>
+  <hr>
+  <label class="check"><input type="checkbox" id="consentCamera"> I understand and agree to submit the photo I have taken.</label>
+  <button id="submit" class="button full" disabled>Submit my photo</button>
+  <p id="submitStatus" class="status" aria-live="polite"></p>
+  <p class="tiny">You can close this page without submitting. Location is not required. Use only on a secure HTTPS website outside local testing.</p>
+</section>
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const preview = document.getElementById('preview');
+const startBtn = document.getElementById('startCamera');
+const takeBtn = document.getElementById('takePhoto');
+const submitBtn = document.getElementById('submit');
+const consentBox = document.getElementById('consentCamera');
+const locationBox = document.getElementById('shareLocation');
+const getLocBtn = document.getElementById('getLocation');
+let stream = null, photoBlob = null, coords = null;
+
+function updateSubmit() { submitBtn.disabled = !(photoBlob && consentBox.checked); }
+startBtn.addEventListener('click', async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'user'}}, audio: false});
+    video.srcObject = stream;
+    video.hidden = false; preview.hidden = true;
+    takeBtn.disabled = false;
+    document.getElementById('cameraStatus').textContent = 'Camera enabled. Take a photo when ready.';
+  } catch (e) {
+    document.getElementById('cameraStatus').textContent = 'Camera unavailable or permission denied. You can still leave this page.';
+  }
+});
+takeBtn.addEventListener('click', () => {
+  if (!stream || !video.videoWidth) return;
+  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  canvas.toBlob(blob => {
+    photoBlob = blob;
+    preview.src = URL.createObjectURL(blob);
+    preview.hidden = false; video.hidden = true;
+    document.getElementById('cameraStatus').textContent = 'Photo preview ready. It has not been submitted.';
+    stream.getTracks().forEach(t => t.stop()); stream = null;
+    updateSubmit();
+  }, 'image/jpeg', 0.88);
+});
+locationBox.addEventListener('change', () => {
+  getLocBtn.disabled = !locationBox.checked;
+  coords = null;
+  document.getElementById('locationStatus').textContent = locationBox.checked ? 'Press “Request my location” to ask your browser.' : 'Location will not be shared.';
+});
+getLocBtn.addEventListener('click', () => {
+  if (!locationBox.checked || !navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(pos => {
+    coords = {latitude: pos.coords.latitude, longitude: pos.coords.longitude};
+    document.getElementById('locationStatus').textContent = 'Location obtained. It will be included only if you submit.';
+  }, () => {
+    coords = null;
+    document.getElementById('locationStatus').textContent = 'Location permission denied or unavailable. You can still submit the photo.';
+  }, {enableHighAccuracy: false, timeout: 10000});
+});
+consentBox.addEventListener('change', updateSubmit);
+submitBtn.addEventListener('click', async () => {
+  if (!photoBlob || !consentBox.checked) return;
+  submitBtn.disabled = true;
+  const data = new FormData();
+  data.append('photo', photoBlob, 'visitor-photo.jpg');
+  data.append('consent_camera', 'yes');
+  if (locationBox.checked && coords) {
+    data.append('consent_location', 'yes');
+    data.append('latitude', coords.latitude);
+    data.append('longitude', coords.longitude);
+  }
+  try {
+    const response = await fetch('/api/capture', {method: 'POST', body: data});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Upload failed.');
+    document.getElementById('submitStatus').textContent = result.message;
+    document.getElementById('submitStatus').className = 'status success';
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    photoBlob = null; updateSubmit();
+  } catch (e) {
+    document.getElementById('submitStatus').textContent = e.message;
+    submitBtn.disabled = false;
+  }
+});
+window.addEventListener('beforeunload', () => { if (stream) stream.getTracks().forEach(t => t.stop()); });
+</script>
+{% endblock %}

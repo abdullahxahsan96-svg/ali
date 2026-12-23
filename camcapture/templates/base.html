@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ brand }} | Privacy-first capture</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar"><a class="brand" href="/"><span class="brandmark">C</span>{{ brand }}</a><span class="secure">● Privacy-first demo</span></header>
+<main class="shell">
+  {% with messages = get_flashed_messages() %}{% if messages %}<div class="notice">{% for m in messages %}{{ m }}{% endfor %}</div>{% endif %}{% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer>Camera and location access are optional and controlled by the visitor.</footer>
+</body></html>
